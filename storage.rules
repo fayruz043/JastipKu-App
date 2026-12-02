@@ -1,0 +1,86 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isPresUnivStudent() {
+      return request.auth != null &&
+        request.auth.token.email != null &&
+        request.auth.token.email.matches('.*@student[.]president[.]ac[.]id$');
+    }
+
+    function isValidImageUpload() {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 5 * 1024 * 1024 &&
+        request.resource.contentType != null &&
+        request.resource.contentType.matches('image/(jpeg|jpg|png|webp)');
+    }
+
+    // Profile photos: readable by verified campus students, writable only by owner
+    match /users/{userId}/profile/{allPaths=**} {
+      allow read: if isPresUnivStudent();
+      allow create, update: if isPresUnivStudent() &&
+                               request.auth.uid == userId &&
+                               isValidImageUpload();
+      allow delete: if isPresUnivStudent() && request.auth.uid == userId;
+    }
+
+    // Jastiper QRIS images: storage path owner-locked; buyers load tokenized download URL
+    // strictly fetched through order-gated /jastiper_qris/{jastiperId} Firestore document
+    match /users/{userId}/qris/{allPaths=**} {
+      allow read: if isPresUnivStudent() && request.auth.uid == userId;
+      allow create, update: if isPresUnivStudent() &&
+                               request.auth.uid == userId &&
+                               isValidImageUpload();
+      allow delete: if isPresUnivStudent() && request.auth.uid == userId;
+    }
+
+    function isConversationParticipant(conversationId) {
+      return isPresUnivStudent() && (
+        (
+          firestore.exists(/databases/(default)/documents/conversations/$(conversationId)) &&
+          request.auth.uid in firestore.get(/databases/(default)/documents/conversations/$(conversationId)).data.participantIds
+        ) || (
+          firestore.exists(/databases/ai-studio-android-jastipre-c0c332ec-b049-4289-927c-2c253be1dce6/documents/conversations/$(conversationId)) &&
+          request.auth.uid in firestore.get(/databases/ai-studio-android-jastipre-c0c332ec-b049-4289-927c-2c253be1dce6/documents/conversations/$(conversationId)).data.participantIds
+        )
+      );
+    }
+
+    // Chat product & receipt images: restricted to authenticated PresUniv conversation participants
+    match /conversations/{conversationId}/images/{imageFile} {
+      allow read: if isConversationParticipant(conversationId);
+      allow create: if isConversationParticipant(conversationId) &&
+                       isValidImageUpload() &&
+                       request.resource.metadata != null &&
+                       'senderId' in request.resource.metadata &&
+                       request.resource.metadata.senderId == request.auth.uid &&
+                       (
+                         resource == null ||
+                         (
+                           resource.metadata != null &&
+                           'senderId' in resource.metadata &&
+                           resource.metadata.senderId == request.auth.uid
+                         )
+                       );
+      allow update: if isConversationParticipant(conversationId) &&
+                       isValidImageUpload() &&
+                       request.resource.metadata != null &&
+                       'senderId' in request.resource.metadata &&
+                       request.resource.metadata.senderId == request.auth.uid &&
+                       resource != null &&
+                       resource.metadata != null &&
+                       'senderId' in resource.metadata &&
+                       resource.metadata.senderId == request.auth.uid;
+      allow delete: if isConversationParticipant(conversationId) &&
+                       resource != null &&
+                       resource.metadata != null &&
+                       'senderId' in resource.metadata &&
+                       resource.metadata.senderId == request.auth.uid;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

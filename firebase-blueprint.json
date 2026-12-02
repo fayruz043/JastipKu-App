@@ -1,0 +1,311 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Student user profile at President University",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Firebase user UID"
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Student full name"
+        },
+        "major": {
+          "type": "string",
+          "description": "Academic major, e.g. Industrial Engineering"
+        },
+        "batch": {
+          "type": "string",
+          "description": "Student batch, e.g. Batch 24"
+        },
+        "campus": {
+          "type": "string",
+          "description": "Campus location"
+        },
+        "currentMode": {
+          "type": "string",
+          "description": "Active app mode: BUYER or JASTIPER",
+          "enum": ["BUYER", "JASTIPER"]
+        },
+        "studentEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "President University student email"
+        },
+        "rating": {
+          "type": "number",
+          "description": "User average rating (0.0 to 5.0)"
+        },
+        "completedOrders": {
+          "type": "integer",
+          "description": "Total completed orders"
+        },
+        "completedTrips": {
+          "type": "integer",
+          "description": "Total completed trips"
+        },
+        "activeTrips": {
+          "type": "integer",
+          "description": "Currently active trips"
+        },
+        "defaultDropOff": {
+          "type": "string",
+          "description": "Default campus drop-off dorm",
+          "enum": ["SBH", "NBH", "ELVIS", "MONROE"]
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Firebase Storage download URL of student profile avatar"
+        },
+        "defaultJastipFee": {
+          "type": "string",
+          "description": "Formatted default IDR fee for new trips hosted in Jastiper mode"
+        },
+        "defaultJastipFeeAmount": {
+          "type": "integer",
+          "description": "Numeric default IDR fee amount (0 to 500000)"
+        },
+        "hasQris": {
+          "type": "boolean",
+          "description": "Indicates whether jastiper has configured a QRIS image"
+        }
+      },
+      "required": ["id", "fullName", "studentEmail", "currentMode", "defaultDropOff"]
+    },
+    "JastiperQris": {
+      "title": "JastiperQris",
+      "description": "Order-gated QRIS payment code belonging to a Jastiper",
+      "type": "object",
+      "properties": {
+        "jastiperId": {
+          "type": "string",
+          "description": "Owner Jastiper UID"
+        },
+        "qrisImageUrl": {
+          "type": "string",
+          "description": "Firebase Storage download URL of QRIS payment image"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last QRIS update server timestamp"
+        }
+      },
+      "required": ["jastiperId", "qrisImageUrl"]
+    },
+    "QrisBuyerGrant": {
+      "title": "QrisBuyerGrant",
+      "description": "Authorization grant allowing a buyer with an order to read a jastiper's QRIS",
+      "type": "object",
+      "properties": {
+        "buyerId": { "type": "string" },
+        "jastiperId": { "type": "string" },
+        "orderId": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["buyerId", "jastiperId", "orderId"]
+    },
+    "Trip": {
+      "title": "Trip",
+      "description": "Shopping trip hosted by a student jastiper",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "jastiperId": { "type": "string" },
+        "jastiperName": { "type": "string" },
+        "jastiperPhotoUrl": { "type": "string" },
+        "destinationId": { "type": "string" },
+        "destinationName": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["EN_ROUTE", "AT_DESTINATION", "RETURNING", "COMPLETED", "CANCELLED"]
+        },
+        "departureEstimate": { "type": "string" },
+        "returnEstimate": { "type": "string" },
+        "maxOrders": { "type": "integer" },
+        "currentOrdersCount": { "type": "integer" },
+        "jastipFee": { "type": "string" },
+        "notes": { "type": "string" },
+        "isLocationSharingEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "jastiperId", "jastiperName", "destinationId", "destinationName", "status", "maxOrders"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Jastip purchase request created by a buyer",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "buyerId": { "type": "string" },
+        "buyerName": { "type": "string" },
+        "buyerPhotoUrl": { "type": "string" },
+        "jastiperId": { "type": "string" },
+        "jastiperName": { "type": "string" },
+        "jastiperPhotoUrl": { "type": "string" },
+        "tripId": { "type": "string" },
+        "destinationId": { "type": "string" },
+        "destinationName": { "type": "string" },
+        "storeName": { "type": "string" },
+        "itemName": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "productPhotoPreset": { "type": "string" },
+        "notes": { "type": "string" },
+        "actualProductPrice": { "type": "string" },
+        "productSubtotal": { "type": "string" },
+        "jastipFee": { "type": "string" },
+        "jastipFeeAmount": { "type": "integer" },
+        "totalPrice": { "type": "string" },
+        "isPriceConfirmedByJastiper": { "type": "boolean" },
+        "isConfirmedByBuyer": { "type": "boolean" },
+        "handoverConfirmedByJastiper": { "type": "boolean" },
+        "handoverConfirmedByBuyer": { "type": "boolean" },
+        "receivedConfirmedBy": { "type": "string" },
+        "isArchived": { "type": "boolean" },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "archivedAt": { "type": "string", "format": "date-time" },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "ACCEPTED", "SHOPPING", "READY", "COMPLETED", "CANCELLED", "REJECTED"]
+        },
+        "timestamp": { "type": "string" },
+        "orderTime": { "type": "string" },
+        "dropOffLocation": {
+          "type": "string",
+          "enum": ["SBH", "NBH", "ELVIS", "MONROE", "CUSTOM"]
+        },
+        "title": { "type": "string" },
+        "itemsSummary": { "type": "string" },
+        "deliveryPoint": { "type": "string" },
+        "deliveryAddress": {
+          "type": "object",
+          "description": "Immutable delivery address snapshot captured at order checkout",
+          "properties": {
+            "addressId": { "type": "string" },
+            "label": { "type": "string" },
+            "recipientName": { "type": "string" },
+            "phoneNumber": { "type": "string" },
+            "fullAddress": { "type": "string" },
+            "landmark": { "type": "string" },
+            "latitude": { "type": "number" },
+            "longitude": { "type": "number" }
+          }
+        },
+        "totalEstimate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "buyerId", "jastiperId", "tripId", "destinationName", "itemName", "quantity", "status", "dropOffLocation"]
+    },
+    "UserAddress": {
+      "title": "UserAddress",
+      "description": "Saved delivery address belonging to an authenticated student user",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "label": { "type": "string" },
+        "recipientName": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "fullAddress": { "type": "string" },
+        "landmark": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "isPrimary": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "label", "recipientName", "phoneNumber", "fullAddress", "isPrimary"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Real-time chat conversation between buyer and jastiper",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "participantIds": { "type": "array", "items": { "type": "string" } },
+        "latestMessage": { "type": "string" },
+        "lastSenderId": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "timestampEpoch": { "type": "integer" },
+        "orderContext": { "type": "string" },
+        "relatedOrderId": { "type": "string" }
+      },
+      "required": ["id", "participantIds", "latestMessage", "timestamp"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Chat message inside a conversation",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "conversationId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "timestampEpoch": { "type": "integer" },
+        "attachmentType": { "type": "string" },
+        "attachmentTitle": { "type": "string" },
+        "attachmentSubtitle": { "type": "string" }
+      },
+      "required": ["id", "conversationId", "senderId", "text"]
+    },
+    "JastiperLiveLocation": {
+      "title": "JastiperLiveLocation",
+      "description": "Live GPS location published by an active Jastiper for Buyer radar tracking",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "tripId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "accuracyMeters": { "type": "number" },
+        "isSharingLocation": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "latitude", "longitude", "isSharingLocation", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Student profiles keyed by Firebase Auth UID"
+    },
+    "/users/{userId}/addresses/{addressId}": {
+      "schema": { "$ref": "#/entities/UserAddress" },
+      "description": "Private saved delivery addresses owned strictly by the user"
+    },
+    "/jastiper_qris/{jastiperId}": {
+      "schema": { "$ref": "#/entities/JastiperQris" },
+      "description": "Order-gated QRIS image reference for a Jastiper"
+    },
+    "/jastiper_qris/{jastiperId}/authorized_buyers/{buyerId}": {
+      "schema": { "$ref": "#/entities/QrisBuyerGrant" },
+      "description": "Order-verified buyer access grants for reading Jastiper QRIS"
+    },
+    "/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/Trip" },
+      "description": "Public student jastip trips"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Jastip orders between buyers and jastipers"
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Chat conversations between authenticated students"
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages sent in a conversation"
+    },
+    "/jastiper_locations/{userId}": {
+      "schema": { "$ref": "#/entities/JastiperLiveLocation" },
+      "description": "Real-time GPS coordinates published strictly by the owning Jastiper"
+    }
+  }
+}

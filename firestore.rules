@@ -1,0 +1,521 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isPresUnivStudent() {
+      return isAuthenticated() &&
+        request.auth.token.email != null &&
+        request.auth.token.email.matches('.*@student[.]president[.]ac[.]id$');
+    }
+
+    function isDeveloper() {
+      return false;
+    }
+
+    function isAuthorized() {
+      return isPresUnivStudent() || isDeveloper();
+    }
+
+    function isOwner(userId) {
+      return isAuthorized() && request.auth.uid == userId;
+    }
+
+    // =========================================================================
+    // 1. USERS COLLECTION
+    // =========================================================================
+    match /users/{userId} {
+      allow read: if isAuthorized();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) &&
+                       request.resource.data.id == resource.data.id &&
+                       isValidUser(request.resource.data);
+      allow delete: if false;
+
+      match /addresses/{addressId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+                                 request.resource.data.userId == userId &&
+                                 request.resource.data.id == addressId &&
+                                 isValidAddress(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /fcm_tokens/{deviceId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+                                 request.resource.data.deviceId == deviceId &&
+                                 isValidFcmToken(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    function isValidFcmToken(data) {
+      return data.token is string &&
+             data.token.size() >= 20 &&
+             data.token.size() <= 512 &&
+             data.deviceId is string &&
+             data.deviceId.size() >= 8 &&
+             data.deviceId.size() <= 128 &&
+             data.platform == 'android' &&
+             (!('updatedAt' in data) || data.updatedAt == request.time || data.updatedAt is timestamp) &&
+             data.keys().hasOnly([
+               'token', 'deviceId', 'platform', 'updatedAt'
+             ]);
+    }
+
+    function isValidAddress(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 100 &&
+             data.userId is string &&
+             data.label is string && data.label.size() > 0 && data.label.size() <= 40 &&
+             data.recipientName is string && data.recipientName.size() > 0 && data.recipientName.size() <= 100 &&
+             data.phoneNumber is string && data.phoneNumber.size() >= 8 && data.phoneNumber.size() <= 30 &&
+             data.fullAddress is string && data.fullAddress.size() > 0 && data.fullAddress.size() <= 500 &&
+             (!('landmark' in data) || (data.landmark is string && data.landmark.size() <= 200)) &&
+             (!('latitude' in data) || data.latitude == null || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
+             (!('longitude' in data) || data.longitude == null || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
+             (((!('latitude' in data) || data.latitude == null) && (!('longitude' in data) || data.longitude == null)) ||
+              (('latitude' in data && data.latitude is number) && ('longitude' in data && data.longitude is number))) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+             data.isPrimary is bool &&
+             !('isDefault' in data) &&
+             data.keys().hasOnly([
+               'id', 'userId', 'label', 'recipientName', 'phoneNumber',
+               'fullAddress', 'landmark', 'latitude', 'longitude', 'isPrimary', 'updatedAt'
+             ]);
+    }
+
+    function isValidUser(data) {
+      return data.id is string &&
+             data.fullName is string && data.fullName.size() > 0 &&
+             data.studentEmail is string && data.studentEmail.matches('.*@student[.]president[.]ac[.]id$') &&
+             data.currentMode in ['BUYER', 'JASTIPER'] &&
+             data.defaultDropOff in ['SBH', 'NBH', 'ELVIS', 'MONROE'] &&
+             // Sensitive QRIS URL must live exclusively in /jastiper_qris/{jastiperId}
+             !('qrisImageUrl' in data) &&
+             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 1024)) &&
+             (!('defaultJastipFee' in data) || (data.defaultJastipFee is string && data.defaultJastipFee.size() > 0 && data.defaultJastipFee.size() <= 40)) &&
+             (!('defaultJastipFeeAmount' in data) || (data.defaultJastipFeeAmount is int && data.defaultJastipFeeAmount >= 0 && data.defaultJastipFeeAmount <= 500000)) &&
+             (!('hasQris' in data) || data.hasQris is bool);
+    }
+
+    // =========================================================================
+    // 1B. PRIVATE / ORDER-GATED JASTIPER QRIS COLLECTION
+    // =========================================================================
+    match /jastiper_qris/{jastiperId} {
+      // Only the Jastiper owner or a Buyer who has a verified order grant can fetch the QRIS doc
+      allow get: if isOwner(jastiperId) ||
+                    (isAuthorized() &&
+                     exists(/databases/$(database)/documents/jastiper_qris/$(jastiperId)/authorized_buyers/$(request.auth.uid)));
+      allow list: if false;
+
+      allow create, update: if isOwner(jastiperId) &&
+                               request.resource.data.jastiperId == jastiperId &&
+                               request.resource.data.qrisImageUrl is string &&
+                               request.resource.data.qrisImageUrl.size() > 0 &&
+                               request.resource.data.qrisImageUrl.size() <= 1024 &&
+                               request.resource.data.keys().hasOnly(['jastiperId', 'qrisImageUrl', 'updatedAt']);
+
+      allow delete: if isOwner(jastiperId);
+
+      match /authorized_buyers/{buyerId} {
+        allow read: if isOwner(jastiperId) || (isAuthorized() && request.auth.uid == buyerId);
+
+        allow create, update: if isAuthorized() &&
+                                 request.auth.uid == buyerId &&
+                                 request.resource.data.buyerId == buyerId &&
+                                 request.resource.data.jastiperId == jastiperId &&
+                                 request.resource.data.orderId is string &&
+                                 existsAfter(/databases/$(database)/documents/orders/$(request.resource.data.orderId)) &&
+                                 getAfter(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.buyerId == request.auth.uid &&
+                                 getAfter(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.jastiperId == jastiperId &&
+                                 request.resource.data.keys().hasOnly(['buyerId', 'jastiperId', 'orderId', 'updatedAt']);
+
+        allow delete: if isOwner(jastiperId);
+      }
+    }
+
+    // =========================================================================
+    // 2. TRIPS COLLECTION
+    // =========================================================================
+    match /trips/{tripId} {
+      allow read: if isAuthorized();
+
+      allow create: if isAuthorized() &&
+                       request.resource.data.jastiperId == request.auth.uid &&
+                       request.resource.data.currentOrdersCount == 0 &&
+                       isValidTrip(request.resource.data);
+
+      allow update: if isAuthorized() &&
+                       request.resource.data.jastiperId == resource.data.jastiperId &&
+                       request.resource.data.id == resource.data.id &&
+                       isValidTrip(request.resource.data) &&
+                       (
+                         (resource.data.jastiperId == request.auth.uid) ||
+                         (
+                           request.resource.data.currentOrdersCount <= request.resource.data.maxOrders &&
+                           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentOrdersCount'])
+                         )
+                       );
+
+      allow delete: if isAuthorized() &&
+                       resource.data.jastiperId == request.auth.uid &&
+                       (resource.data.currentOrdersCount == 0 || resource.data.status in ['CANCELLED', 'COMPLETED']);
+    }
+
+    function isValidTrip(data) {
+      return data.id is string &&
+             data.jastiperId is string &&
+             data.jastiperName is string &&
+             data.destinationId is string &&
+             data.destinationName is string &&
+             data.status in ['EN_ROUTE', 'AT_DESTINATION', 'RETURNING', 'COMPLETED', 'CANCELLED'] &&
+             data.maxOrders is int && data.maxOrders > 0 &&
+             data.currentOrdersCount is int && data.currentOrdersCount >= 0 &&
+             data.currentOrdersCount <= data.maxOrders &&
+             (!('jastiperPhotoUrl' in data) || data.jastiperPhotoUrl == null || (data.jastiperPhotoUrl is string && data.jastiperPhotoUrl.size() <= 1024));
+    }
+
+    // =========================================================================
+    // 3. ORDERS COLLECTION
+    // =========================================================================
+    match /orders/{orderId} {
+      allow read: if isAuthorized() &&
+                     (resource.data.buyerId == request.auth.uid || resource.data.jastiperId == request.auth.uid);
+
+      allow create: if isAuthorized() &&
+                       request.resource.data.buyerId == request.auth.uid &&
+                       request.resource.data.status == 'PENDING' &&
+                       request.resource.data.get('isArchived', false) == false &&
+                       request.resource.data.get('isConfirmedByBuyer', false) == false &&
+                       request.resource.data.get('handoverConfirmedByJastiper', false) == false &&
+                       request.resource.data.get('handoverConfirmedByBuyer', false) == false &&
+                       request.resource.data.get('receivedConfirmedBy', null) == null &&
+                       isValidOrder(request.resource.data);
+
+      allow update: if isAuthorized() &&
+                       // Immutable relational & snapshot fee fields (existing orders never change fee)
+                       request.resource.data.buyerId == resource.data.buyerId &&
+                       request.resource.data.jastiperId == resource.data.jastiperId &&
+                       request.resource.data.tripId == resource.data.tripId &&
+                       request.resource.data.id == resource.data.id &&
+                       request.resource.data.get('jastipFee', null) == resource.data.get('jastipFee', null) &&
+                       request.resource.data.get('jastipFeeAmount', null) == resource.data.get('jastipFeeAmount', null) &&
+                       // Immutable delivery destination & snapshot address fields
+                       request.resource.data.dropOffLocation == resource.data.dropOffLocation &&
+                       request.resource.data.get('deliveryPoint', null) == resource.data.get('deliveryPoint', null) &&
+                       request.resource.data.get('deliveryAddress', null) == resource.data.get('deliveryAddress', null) &&
+                       // Terminal / archived lock
+                       resource.data.get('isArchived', false) == false &&
+                       !(resource.data.status in ['CANCELLED', 'REJECTED']) &&
+                       isValidOrder(request.resource.data) &&
+                       (
+                         // Case A: Buyer cancels PENDING order OR confirms physical receipt on COMPLETED order
+                         (
+                           resource.data.buyerId == request.auth.uid &&
+                           (
+                             (
+                               resource.data.status == 'PENDING' &&
+                               request.resource.data.status == 'CANCELLED' &&
+                               request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'timestamp'])
+                             ) ||
+                             (
+                               resource.data.status == 'COMPLETED' &&
+                               resource.data.get('isConfirmedByBuyer', false) == false &&
+                               resource.data.get('handoverConfirmedByBuyer', false) == false &&
+                               resource.data.get('receivedConfirmedBy', null) == null &&
+                               request.resource.data.status == 'COMPLETED' &&
+                               request.resource.data.isConfirmedByBuyer == true &&
+                               request.resource.data.handoverConfirmedByBuyer == true &&
+                               request.resource.data.receivedConfirmedBy == request.auth.uid &&
+                               request.resource.data.isArchived == true &&
+                               request.resource.data.archivedAt is timestamp &&
+                               request.resource.data.archivedAt <= request.time &&
+                               request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                                 'isConfirmedByBuyer',
+                                 'handoverConfirmedByBuyer',
+                                 'receivedConfirmedBy',
+                                 'isArchived',
+                                 'archivedAt',
+                                 'timestamp'
+                               ])
+                             )
+                           )
+                         ) ||
+                         // Case B: Jastiper updates status, confirms handover, or updates item price
+                         (
+                           resource.data.jastiperId == request.auth.uid &&
+                           (
+                             // Sub-case B1: Jastiper confirms product price & receipt while ACCEPTED or SHOPPING
+                             (
+                               resource.data.status in ['ACCEPTED', 'SHOPPING'] &&
+                               request.resource.data.status == resource.data.status &&
+                               request.resource.data.get('isPriceConfirmedByJastiper', false) == true &&
+                               request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                                 'actualProductPrice',
+                                 'productSubtotal',
+                                 'totalPrice',
+                                 'isPriceConfirmedByJastiper',
+                                 'totalEstimate',
+                                 'timestamp'
+                               ])
+                             ) ||
+                             // Sub-case B2: Standard forward transitions (PENDING -> ACCEPTED/REJECTED -> SHOPPING -> READY)
+                             (
+                               isValidJastiperPreHandoverTransition(resource.data.status, request.resource.data.status) &&
+                               request.resource.data.get('handoverConfirmedByJastiper', false) == false &&
+                               request.resource.data.get('handoverConfirmedByBuyer', false) == false &&
+                               request.resource.data.get('isConfirmedByBuyer', false) == false &&
+                               request.resource.data.get('isArchived', false) == false &&
+                               request.resource.data.get('receivedConfirmedBy', null) == null &&
+                               request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'timestamp'])
+                             ) ||
+                             // Sub-case B3: Jastiper confirms handover (READY -> COMPLETED)
+                             (
+                               resource.data.status == 'READY' &&
+                               resource.data.get('handoverConfirmedByJastiper', false) == false &&
+                               request.resource.data.status == 'COMPLETED' &&
+                               request.resource.data.handoverConfirmedByJastiper == true &&
+                               request.resource.data.completedAt is timestamp &&
+                               request.resource.data.completedAt <= request.time &&
+                               request.resource.data.get('isConfirmedByBuyer', false) == false &&
+                               request.resource.data.get('handoverConfirmedByBuyer', false) == false &&
+                               request.resource.data.get('isArchived', false) == false &&
+                               request.resource.data.get('receivedConfirmedBy', null) == null &&
+                               request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                                 'status',
+                                 'handoverConfirmedByJastiper',
+                                 'completedAt',
+                                 'timestamp'
+                               ])
+                             )
+                           )
+                         )
+                       );
+
+      // Data integrity rule: orders must be archived, never hard-deleted
+      allow delete: if false;
+    }
+
+    function isValidJastiperPreHandoverTransition(oldStatus, newStatus) {
+      return (oldStatus == 'PENDING' && (newStatus == 'ACCEPTED' || newStatus == 'REJECTED')) ||
+             (oldStatus == 'ACCEPTED' && newStatus == 'SHOPPING') ||
+             (oldStatus == 'SHOPPING' && newStatus == 'READY');
+    }
+
+    function isValidOrder(data) {
+      return data.id is string &&
+             data.buyerId is string &&
+             data.jastiperId is string &&
+             data.tripId is string &&
+             data.destinationName is string &&
+             data.itemName is string && data.itemName.size() > 0 &&
+             data.quantity is int && data.quantity > 0 &&
+             data.status in ['PENDING', 'ACCEPTED', 'SHOPPING', 'READY', 'COMPLETED', 'CANCELLED', 'REJECTED'] &&
+             data.dropOffLocation in ['SBH', 'NBH', 'ELVIS', 'MONROE', 'CUSTOM'] &&
+             (!('deliveryPoint' in data) || (data.deliveryPoint is string && data.deliveryPoint.size() <= 600)) &&
+             (!('deliveryAddress' in data) || data.deliveryAddress == null || isValidDeliveryAddressSnapshot(data.deliveryAddress)) &&
+             (!('jastipFeeAmount' in data) || (data.jastipFeeAmount is int && data.jastipFeeAmount >= 0 && data.jastipFeeAmount <= 500000)) &&
+             (!('isArchived' in data) || data.isArchived is bool) &&
+             (!('handoverConfirmedByJastiper' in data) || data.handoverConfirmedByJastiper is bool) &&
+             (!('handoverConfirmedByBuyer' in data) || data.handoverConfirmedByBuyer is bool) &&
+             (!('receivedConfirmedBy' in data) || data.receivedConfirmedBy == null || data.receivedConfirmedBy is string) &&
+             (!('jastiperPhotoUrl' in data) || data.jastiperPhotoUrl == null || (data.jastiperPhotoUrl is string && data.jastiperPhotoUrl.size() <= 1024)) &&
+             (!('buyerPhotoUrl' in data) || data.buyerPhotoUrl == null || (data.buyerPhotoUrl is string && data.buyerPhotoUrl.size() <= 1024)) &&
+             (!('shippingAddressLabel' in data) || data.shippingAddressLabel is string) &&
+             (!('shippingRecipientName' in data) || data.shippingRecipientName is string) &&
+             (!('shippingPhoneNumber' in data) || data.shippingPhoneNumber is string) &&
+             (!('shippingFullAddress' in data) || data.shippingFullAddress is string) &&
+             (!('shippingLandmark' in data) || data.shippingLandmark is string) &&
+             (!('shippingLatitude' in data) || data.shippingLatitude is number) &&
+             (!('shippingLongitude' in data) || data.shippingLongitude is number);
+    }
+
+    function isValidDeliveryAddressSnapshot(snap) {
+      return snap is map &&
+             (!('addressId' in snap) || snap.addressId is string) &&
+             snap.label is string && snap.label.size() > 0 && snap.label.size() <= 40 &&
+             snap.recipientName is string && snap.recipientName.size() > 0 && snap.recipientName.size() <= 100 &&
+             snap.phoneNumber is string && snap.phoneNumber.size() >= 8 && snap.phoneNumber.size() <= 30 &&
+             snap.fullAddress is string && snap.fullAddress.size() > 0 && snap.fullAddress.size() <= 500 &&
+             (!('landmark' in snap) || (snap.landmark is string && snap.landmark.size() <= 200)) &&
+             (!('latitude' in snap) || snap.latitude == null || (snap.latitude is number && snap.latitude >= -90 && snap.latitude <= 90)) &&
+             (!('longitude' in snap) || snap.longitude == null || (snap.longitude is number && snap.longitude >= -180 && snap.longitude <= 180));
+    }
+
+    // =========================================================================
+    // 4. CONVERSATIONS & MESSAGES
+    // =========================================================================
+    match /conversations/{conversationId} {
+      allow read: if isAuthorized() &&
+                     request.auth.uid in resource.data.participantIds;
+
+      allow create: if isPresUnivStudent() &&
+                       request.auth.uid in request.resource.data.participantIds &&
+                       isValidConversation(request.resource.data);
+
+      allow update: if isPresUnivStudent() &&
+                       request.auth.uid in resource.data.participantIds &&
+                       request.resource.data.id == resource.data.id &&
+                       request.resource.data.participantIds == resource.data.participantIds &&
+                       isValidConversation(request.resource.data);
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isAuthorized() &&
+                       request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds;
+
+        allow create: if isPresUnivStudent() &&
+                         request.resource.data.senderId == request.auth.uid &&
+                         request.resource.data.receiverId != request.auth.uid &&
+                         request.resource.data.conversationId == conversationId &&
+                         request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds &&
+                         request.resource.data.receiverId in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds &&
+                         isValidMessage(request.resource.data, conversationId, messageId);
+
+        allow update, delete: if false;
+      }
+
+      match /calls/{callId} {
+        allow read: if isAuthorized() &&
+                       request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds;
+
+        allow create: if isPresUnivStudent() &&
+                         request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds &&
+                         request.resource.data.callerId == request.auth.uid &&
+                         (request.resource.data.get('calleeId', request.resource.data.get('receiverId', '')) != request.auth.uid) &&
+                         (request.resource.data.get('calleeId', request.resource.data.get('receiverId', '')) in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds) &&
+                         request.resource.data.conversationId == conversationId &&
+                         (request.resource.data.callId == callId || request.resource.data.id == callId) &&
+                         isValidCall(request.resource.data);
+
+        allow update: if isPresUnivStudent() &&
+                         request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds &&
+                         (request.resource.data.callId == resource.data.callId || request.resource.data.id == resource.data.id) &&
+                         request.resource.data.conversationId == resource.data.conversationId &&
+                         request.resource.data.callerId == resource.data.callerId &&
+                         request.resource.data.get('calleeId', null) == resource.data.get('calleeId', null) &&
+                         isValidCall(request.resource.data);
+
+        allow delete: if false;
+
+        match /candidates/{candidateId} {
+          allow read: if isAuthorized() &&
+                         request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds;
+
+          allow create: if isPresUnivStudent() &&
+                           request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds &&
+                           request.resource.data.senderId == request.auth.uid &&
+                           request.resource.data.sdp is string;
+
+          allow update, delete: if false;
+        }
+      }
+    }
+
+    function isValidCall(data) {
+      return (data.callId is string || data.id is string) &&
+             data.conversationId is string &&
+             data.callerId is string &&
+             (data.get('calleeId', null) is string || data.get('receiverId', null) is string) &&
+             data.callerName is string &&
+             data.status in ['OFFERING', 'RINGING', 'CONNECTED', 'REJECTED', 'ENDED', 'MISSED', 'BUSY'] &&
+             (!('durationSeconds' in data) || data.durationSeconds is int);
+    }
+
+    function isValidConversation(data) {
+      return data.id is string &&
+             data.participantIds is list && data.participantIds.size() == 2 &&
+             data.latestMessage is string &&
+             data.timestamp is string &&
+             (!('activeCallId' in data) || data.activeCallId == null || (data.activeCallId is string && data.activeCallId.size() <= 100));
+    }
+
+    function isValidMessage(data, conversationId, messageId) {
+      let msgType = data.get('messageType', 'TEXT');
+      return data.id is string &&
+             data.id == messageId &&
+             data.conversationId is string &&
+             data.senderId is string &&
+             data.receiverId is string &&
+             data.text is string &&
+             data.text.size() <= 2000 &&
+             (!('messageId' in data) || (data.messageId is string && data.messageId == messageId)) &&
+             (!('messageType' in data) || data.messageType in ['TEXT', 'IMAGE', 'CALL']) &&
+             (!('status' in data) || data.status in ['UPLOADING', 'SENT', 'FAILED']) &&
+             (!('createdAt' in data) || data.createdAt is int || data.createdAt is timestamp) &&
+             (!('imageUrl' in data) || data.imageUrl == null || (data.imageUrl is string && data.imageUrl.size() <= 1024)) &&
+             (!('storagePath' in data) || data.storagePath == null || (data.storagePath is string && data.storagePath.size() <= 300)) &&
+             (!('attachmentType' in data) || data.attachmentType == null || (data.attachmentType is string && data.attachmentType.size() <= 100)) &&
+             (!('attachmentTitle' in data) || data.attachmentTitle == null || (data.attachmentTitle is string && data.attachmentTitle.size() <= 200)) &&
+             (!('attachmentSubtitle' in data) || data.attachmentSubtitle == null || (data.attachmentSubtitle is string && data.attachmentSubtitle.size() <= 200)) &&
+             (
+               msgType == 'TEXT' ||
+               msgType == 'CALL' ||
+               (
+                 msgType == 'IMAGE' &&
+                 data.messageId is string &&
+                 data.messageId == messageId &&
+                 data.imageUrl is string &&
+                 data.imageUrl.size() > 0 &&
+                 data.imageUrl.size() <= 1024 &&
+                 data.storagePath is string &&
+                 (
+                   data.storagePath == ('conversations/' + conversationId + '/images/' + messageId + '.jpg') ||
+                   data.storagePath == ('cloudinary://eus77ztk/jastipu/chat_' + messageId)
+                 ) &&
+                 data.status == 'SENT' &&
+                 ('createdAt' in data) &&
+                 (data.createdAt is int || data.createdAt is timestamp)
+               )
+             );
+    }
+
+    // =========================================================================
+    // 5. JASTIPER LOCATIONS COLLECTION
+    // =========================================================================
+    function isValidJastiperLocation(data) {
+      return data.userId is string &&
+             data.displayName is string &&
+             data.displayName.size() > 0 &&
+             data.displayName.size() <= 60 &&
+             data.latitude is number &&
+             data.latitude >= -90 && data.latitude <= 90 &&
+             data.longitude is number &&
+             data.longitude >= -180 && data.longitude <= 180 &&
+             data.isSharingLocation is bool &&
+             (!('tripId' in data) || data.tripId == null || (data.tripId is string && data.tripId.size() <= 100)) &&
+             (!('accuracyMeters' in data) || data.accuracyMeters == null || (data.accuracyMeters is number && data.accuracyMeters >= 0 && data.accuracyMeters <= 10000)) &&
+             (data.updatedAt == request.time || data.updatedAt is timestamp) &&
+             data.keys().hasOnly([
+               'userId', 'displayName', 'latitude', 'longitude',
+               'isSharingLocation', 'updatedAt', 'tripId', 'accuracyMeters'
+             ]);
+    }
+
+    match /jastiper_locations/{userId} {
+      allow read: if isAuthorized() &&
+                     (resource.data.isSharingLocation == true || request.auth.uid == userId);
+
+      allow create: if isPresUnivStudent() &&
+                       request.auth.uid == userId &&
+                       request.resource.data.userId == request.auth.uid &&
+                       isValidJastiperLocation(request.resource.data);
+
+      allow update: if isPresUnivStudent() &&
+                       request.auth.uid == userId &&
+                       request.resource.data.userId == resource.data.userId &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'latitude', 'longitude', 'isSharingLocation',
+                         'updatedAt', 'displayName', 'tripId', 'accuracyMeters'
+                       ]) &&
+                       isValidJastiperLocation(request.resource.data);
+
+      allow delete: if isPresUnivStudent() && request.auth.uid == userId;
+    }
+  }
+}

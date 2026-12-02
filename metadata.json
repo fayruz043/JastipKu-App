@@ -1,0 +1,6 @@
+{
+  "name": "JastipKu",
+  "description": "Location-based personal shopping (jastip) application designed for President University students in Cikarang, Indonesia.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,7 @@
+name = "jastipku-fcm-relay"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+PROJECT_ID = "gen-lang-client-0555510710"
+FIRESTORE_DB_ID = "ai-studio-android-jastipre-c0c332ec-b049-4289-927c-2c253be1dce6"
